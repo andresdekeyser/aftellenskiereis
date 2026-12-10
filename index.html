@@ -13,11 +13,12 @@
     --accent: #9fe3ff;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { height: 100%; }
+  html { background: #0b1d3a; }
   body {
     font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
     color: var(--text);
-    background: linear-gradient(180deg, var(--bg1), var(--bg2));
+    background: linear-gradient(180deg, var(--bg1), var(--bg2)) fixed;
+    min-height: 100vh;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -58,6 +59,39 @@
   }
   .date { margin-top: 20px; opacity: 0.7; font-size: 0.95rem; }
   .done h1 { font-size: clamp(2.5rem, 9vw, 4.5rem); }
+  .weather {
+    margin-top: 28px;
+    background: var(--card);
+    border: 1px solid rgba(255,255,255,0.2);
+    border-radius: 16px;
+    padding: 18px 12px;
+  }
+  .weather h2 { font-size: 1.1rem; margin-bottom: 4px; }
+  .w-now { font-size: 1.05rem; margin-bottom: 14px; opacity: 0.95; }
+  .w-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  .w-day { font-size: 0.8rem; padding: 6px 2px; border-radius: 10px; background: rgba(255,255,255,0.08); }
+  .w-day .ic { font-size: 1.5rem; margin: 4px 0; }
+  .w-day .sn { color: var(--accent); }
+  .w-note { margin-top: 10px; font-size: 0.8rem; opacity: 0.65; }
+  .game { margin-bottom: 24px; }
+  .game canvas {
+    width: 100%; max-width: 320px;
+    background: #eef9ff;
+    border-radius: 12px;
+    touch-action: none;
+    margin-top: 8px;
+  }
+  .g-info { display: flex; justify-content: center; gap: 24px; margin: 10px 0; font-size: 1.05rem; }
+  .g-btn {
+    background: var(--accent); color: var(--bg1);
+    border: 0; border-radius: 999px;
+    padding: 10px 28px; font-size: 1.05rem; font-weight: 700;
+    cursor: pointer;
+  }
+  .g-btn:active { transform: scale(0.97); }
+  @media (max-width: 480px) {
+    .w-days { grid-template-columns: repeat(4, 1fr); }
+  }
 </style>
 </head>
 <body>
@@ -75,6 +109,24 @@
 
   <div class="message" id="message"></div>
   <p class="date" id="dateText"></p>
+
+  <section class="weather" id="weather">
+    <h2>🏔️ Het weer in Les Arcs</h2>
+    <div class="w-now" id="wNow">Weer laden...</div>
+    <div class="w-days" id="wDays"></div>
+    <p class="w-note">Live weer op ongeveer 1800 m hoogte. Voorspelling: de komende 7 dagen.</p>
+  </section>
+
+  <section class="weather game" id="game">
+    <h2>🎿 Skispel: ontwijk de bomen!</h2>
+    <canvas id="gc" width="320" height="420"></canvas>
+    <div class="g-info">
+      <span>Score: <b id="gScore">0</b></span>
+      <span>Record: <b id="gBest">0</b></span>
+    </div>
+    <button class="g-btn" id="gBtn">▶ Start</button>
+    <p class="w-note">Pijltjestoetsen, of houd je vinger/muis op de plek waar je naartoe wilt.</p>
+  </section>
 </main>
 
 <script>
@@ -124,6 +176,177 @@
   }
   showMessage();
   setInterval(showMessage, 15000);
+
+  // Weer in Les Arcs (Open-Meteo, gratis, geen sleutel nodig)
+  const LAT = 45.57, LON = 6.83, ELEV = 1800;
+  const ICONS = {
+    0: "☀️", 1: "🌤️", 2: "⛅", 3: "☁️", 45: "🌫️", 48: "🌫️",
+    51: "🌦️", 53: "🌦️", 55: "🌦️", 61: "🌧️", 63: "🌧️", 65: "🌧️",
+    71: "🌨️", 73: "🌨️", 75: "❄️", 77: "🌨️", 80: "🌦️", 81: "🌧️", 82: "🌧️",
+    85: "🌨️", 86: "❄️", 95: "⛈️", 96: "⛈️", 99: "⛈️"
+  };
+  async function loadWeather() {
+    try {
+      const url = "https://api.open-meteo.com/v1/forecast?latitude=" + LAT +
+        "&longitude=" + LON + "&elevation=" + ELEV +
+        "&current=temperature_2m,weather_code" +
+        "&hourly=snow_depth" +
+        "&daily=weather_code,temperature_2m_max,temperature_2m_min,snowfall_sum" +
+        "&timezone=Europe%2FParis&forecast_days=7";
+      const r = await fetch(url);
+      const w = await r.json();
+      if (!r.ok || w.error) throw new Error(w.reason || ("HTTP " + r.status));
+      const cur = w.current;
+      let txt = (ICONS[cur.weather_code] || "") + " Nu " + Math.round(cur.temperature_2m) + "°C";
+      try {
+        const idx = w.hourly.time.indexOf(cur.time.slice(0, 13) + ":00");
+        const depth = w.hourly.snow_depth[idx >= 0 ? idx : 0];
+        if (typeof depth === "number") {
+          txt += " · sneeuwdek " + Math.round(depth * 100) + " cm";
+        }
+      } catch (e2) { /* sneeuwdek is optioneel */ }
+      $("wNow").textContent = txt;
+      $("wDays").innerHTML = w.daily.time.map((t, i) => {
+        const dag = new Date(t).toLocaleDateString("nl-BE", { weekday: "short" });
+        const sneeuw = w.daily.snowfall_sum[i];
+        return '<div class="w-day"><div>' + dag + '</div><div class="ic">' +
+          (ICONS[w.daily.weather_code[i]] || "") + '</div><div>' +
+          Math.round(w.daily.temperature_2m_max[i]) + '° / ' +
+          Math.round(w.daily.temperature_2m_min[i]) + '°</div><div class="sn">' +
+          (sneeuw > 0 ? "❄ " + Math.round(sneeuw) + " cm" : "&nbsp;") + '</div></div>';
+      }).join("");
+    } catch (e) {
+      console.error("Weer fout:", e);
+      $("wNow").textContent = "Het weer kon niet geladen worden (" + e.message + ").";
+    }
+  }
+  loadWeather();
+  setInterval(loadWeather, 30 * 60 * 1000);
+
+  // Skispel
+  (function () {
+    const cv = $("gc"), g = cv.getContext("2d");
+    const W = cv.width, H = cv.height;
+    let best = 0;
+    try { best = +localStorage.getItem("skiBest") || 0; } catch (e) {}
+    $("gBest").textContent = best;
+
+    let player, obs, score, speed, frame, running = false, raf;
+    let left = false, right = false, target = null;
+
+    function reset() {
+      player = { x: W / 2, y: H - 70 };
+      obs = []; score = 0; speed = 3; frame = 0;
+    }
+
+    function emoji(ch, x, y, size) {
+      g.font = size + "px serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(ch, x, y);
+    }
+
+    function draw() {
+      g.clearRect(0, 0, W, H);
+      g.fillStyle = "#eef9ff";
+      g.fillRect(0, 0, W, H);
+      // sneeuwsporen
+      g.fillStyle = "rgba(160,200,230,0.5)";
+      const off = (frame * speed) % 40;
+      for (let y = -40; y < H; y += 40) {
+        g.fillRect(60, y + off, 3, 14);
+        g.fillRect(W - 63, y + off, 3, 14);
+      }
+      for (const o of obs) emoji("🌲", o.x, o.y, 34);
+      emoji("⛷️", player.x, player.y, 32);
+    }
+
+    function overlay(line1, line2) {
+      g.fillStyle = "rgba(11,29,58,0.7)";
+      g.fillRect(0, H / 2 - 50, W, 100);
+      g.fillStyle = "#fff";
+      g.font = "bold 24px sans-serif";
+      g.textAlign = "center";
+      g.fillText(line1, W / 2, H / 2 - 15);
+      g.font = "16px sans-serif";
+      g.fillText(line2, W / 2, H / 2 + 20);
+    }
+
+    function gameOver() {
+      running = false;
+      cancelAnimationFrame(raf);
+      const final = Math.floor(score / 10);
+      if (final > best) {
+        best = final;
+        $("gBest").textContent = best;
+        try { localStorage.setItem("skiBest", best); } catch (e) {}
+      }
+      draw();
+      overlay("Boem! 🌲", "Score: " + final);
+      $("gBtn").textContent = "↻ Opnieuw";
+    }
+
+    function loop() {
+      frame++;
+      if (left) player.x -= 5;
+      if (right) player.x += 5;
+      if (target !== null) {
+        const dx = target - player.x;
+        player.x += Math.sign(dx) * Math.min(Math.abs(dx), 6);
+      }
+      player.x = Math.max(16, Math.min(W - 16, player.x));
+
+      speed = 3 + score / 400;
+      if (frame % Math.max(12, 34 - Math.floor(score / 150)) === 0) {
+        obs.push({ x: Math.random() * (W - 40) + 20, y: -30 });
+      }
+      for (const o of obs) o.y += speed;
+      obs = obs.filter(o => o.y < H + 40);
+      score++;
+
+      for (const o of obs) {
+        if (Math.abs(o.x - player.x) < 20 && Math.abs(o.y - player.y) < 24) {
+          gameOver();
+          return;
+        }
+      }
+      draw();
+      $("gScore").textContent = Math.floor(score / 10);
+      raf = requestAnimationFrame(loop);
+    }
+
+    function start() {
+      if (running) return;
+      reset();
+      running = true;
+      $("gBtn").textContent = "Bezig...";
+      loop();
+    }
+
+    $("gBtn").addEventListener("click", start);
+
+    addEventListener("keydown", e => {
+      if (e.key === "ArrowLeft") { left = true; if (running) e.preventDefault(); }
+      if (e.key === "ArrowRight") { right = true; if (running) e.preventDefault(); }
+    });
+    addEventListener("keyup", e => {
+      if (e.key === "ArrowLeft") left = false;
+      if (e.key === "ArrowRight") right = false;
+    });
+
+    function pointerX(e) {
+      const r = cv.getBoundingClientRect();
+      return (e.clientX - r.left) / r.width * W;
+    }
+    cv.addEventListener("pointerdown", e => { target = pointerX(e); });
+    cv.addEventListener("pointermove", e => { if (target !== null) target = pointerX(e); });
+    addEventListener("pointerup", () => { target = null; });
+    addEventListener("pointercancel", () => { target = null; });
+
+    reset();
+    draw();
+    overlay("Klaar voor de piste?", "Druk op Start");
+  })();
 
   // Sneeuw
   const c = $("snow"), ctx = c.getContext("2d");
