@@ -112,9 +112,16 @@
 
   <section class="weather" id="weather">
     <h2>🏔️ Het weer in Les Arcs</h2>
-    <div class="w-now" id="wNow">Weer laden...</div>
-    <div class="w-days" id="wDays"></div>
+    <div class="w-now" id="wNow-arcs">Weer laden...</div>
+    <div class="w-days" id="wDays-arcs"></div>
     <p class="w-note">Live weer op ongeveer 1800 m hoogte. Voorspelling: de komende 7 dagen.</p>
+  </section>
+
+  <section class="weather" id="weather-plagne">
+    <h2>🏔️ Het weer in La Plagne</h2>
+    <div class="w-now" id="wNow-plagne">Weer laden...</div>
+    <div class="w-days" id="wDays-plagne"></div>
+    <p class="w-note">Live weer op ongeveer 1950 m hoogte. Voorspelling: de komende 7 dagen.</p>
   </section>
 
   <section class="weather game" id="game">
@@ -178,17 +185,20 @@
   setInterval(showMessage, 15000);
 
   // Weer in Les Arcs (Open-Meteo, gratis, geen sleutel nodig)
-  const LAT = 45.57, LON = 6.83, ELEV = 1800;
+  const RESORTS = [
+    { id: "arcs", lat: 45.57, lon: 6.83, elev: 1800 },
+    { id: "plagne", lat: 45.506, lon: 6.677, elev: 1950 }
+  ];
   const ICONS = {
     0: "☀️", 1: "🌤️", 2: "⛅", 3: "☁️", 45: "🌫️", 48: "🌫️",
     51: "🌦️", 53: "🌦️", 55: "🌦️", 61: "🌧️", 63: "🌧️", 65: "🌧️",
     71: "🌨️", 73: "🌨️", 75: "❄️", 77: "🌨️", 80: "🌦️", 81: "🌧️", 82: "🌧️",
     85: "🌨️", 86: "❄️", 95: "⛈️", 96: "⛈️", 99: "⛈️"
   };
-  async function loadWeather() {
+  async function loadWeather(rs) {
     try {
-      const url = "https://api.open-meteo.com/v1/forecast?latitude=" + LAT +
-        "&longitude=" + LON + "&elevation=" + ELEV +
+      const url = "https://api.open-meteo.com/v1/forecast?latitude=" + rs.lat +
+        "&longitude=" + rs.lon + "&elevation=" + rs.elev +
         "&current=temperature_2m,weather_code" +
         "&hourly=snow_depth" +
         "&daily=weather_code,temperature_2m_max,temperature_2m_min,snowfall_sum" +
@@ -205,8 +215,8 @@
           txt += " · sneeuwdek " + Math.round(depth * 100) + " cm";
         }
       } catch (e2) { /* sneeuwdek is optioneel */ }
-      $("wNow").textContent = txt;
-      $("wDays").innerHTML = w.daily.time.map((t, i) => {
+      $("wNow-" + rs.id).textContent = txt;
+      $("wDays-" + rs.id).innerHTML = w.daily.time.map((t, i) => {
         const dag = new Date(t).toLocaleDateString("nl-BE", { weekday: "short" });
         const sneeuw = w.daily.snowfall_sum[i];
         return '<div class="w-day"><div>' + dag + '</div><div class="ic">' +
@@ -217,11 +227,13 @@
       }).join("");
     } catch (e) {
       console.error("Weer fout:", e);
-      $("wNow").textContent = "Het weer kon niet geladen worden (" + e.message + ").";
+      $("wNow-" + rs.id).textContent = "Het weer kon niet geladen worden (" + e.message + ").";
     }
   }
-  loadWeather();
-  setInterval(loadWeather, 30 * 60 * 1000);
+  RESORTS.forEach(rs => {
+    loadWeather(rs);
+    setInterval(() => loadWeather(rs), 30 * 60 * 1000);
+  });
 
   // Skispel
   (function () {
