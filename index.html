@@ -1,0 +1,160 @@
+# aftellenskiereis
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aftellen naar de skireis ⛷️</title>
+<style>
+  :root {
+    --bg1: #0b1d3a;
+    --bg2: #2a6f9e;
+    --card: rgba(255, 255, 255, 0.12);
+    --text: #ffffff;
+    --accent: #9fe3ff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    color: var(--text);
+    background: linear-gradient(180deg, var(--bg1), var(--bg2));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 24px;
+    overflow-x: hidden;
+  }
+  canvas#snow {
+    position: fixed; inset: 0;
+    pointer-events: none;
+    z-index: 0;
+  }
+  main { position: relative; z-index: 1; max-width: 760px; width: 100%; }
+  h1 { font-size: clamp(1.8rem, 6vw, 3rem); margin-bottom: 8px; }
+  .sub { color: var(--accent); margin-bottom: 32px; font-size: 1.1rem; }
+  .timer {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 32px;
+  }
+  .box {
+    background: var(--card);
+    backdrop-filter: blur(6px);
+    border: 1px solid rgba(255,255,255,0.2);
+    border-radius: 16px;
+    padding: 20px 8px;
+  }
+  .num { font-size: clamp(2rem, 10vw, 4rem); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .label { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.1em; opacity: 0.8; }
+  .message {
+    background: var(--card);
+    border-radius: 16px;
+    padding: 18px 22px;
+    font-size: 1.15rem;
+    line-height: 1.5;
+    min-height: 3.5em;
+  }
+  .date { margin-top: 20px; opacity: 0.7; font-size: 0.95rem; }
+  .done h1 { font-size: clamp(2.5rem, 9vw, 4.5rem); }
+</style>
+</head>
+<body>
+<canvas id="snow"></canvas>
+<main id="app">
+  <h1>⛷️ Nog even volhouden! ⛷️</h1>
+  <p class="sub" id="sub">Nog even en we staan op de piste</p>
+
+  <div class="timer" id="timer">
+    <div class="box"><div class="num" id="d">0</div><div class="label">dagen</div></div>
+    <div class="box"><div class="num" id="h">0</div><div class="label">uren</div></div>
+    <div class="box"><div class="num" id="m">0</div><div class="label">minuten</div></div>
+    <div class="box"><div class="num" id="s">0</div><div class="label">seconden</div></div>
+  </div>
+
+  <div class="message" id="message"></div>
+  <p class="date" id="dateText"></p>
+</main>
+
+<script>
+  // ====== PAS HIER AAN ======
+  // Vertrekdatum en -uur van de skireis (formaat: JJJJ-MM-DDTUU:MM:SS)
+  const DEPARTURE = new Date("2027-01-30T06:00:00");
+  // Naam van je vriendin (optioneel, laat leeg "" om weg te laten)
+  const NAME = "";
+  // Bemoedigende boodschappen (wisselen om de 15 seconden)
+  const MESSAGES = [
+    "Je kan dit! Na de examens wacht de sneeuw ❄️",
+    "Elke bladzijde die je leert is een stap dichter bij de piste 🎿",
+    "Studeer nu, chocomelk en gluhwein straks 🍫",
+    "Pauze nemen mag, even uitrusten en dan er weer tegenaan 💪",
+    "Ik ben trots op je, je doet het geweldig 💙",
+    "Nog even doorbijten, de bergen wachten op ons 🏔️",
+  ];
+  // ==========================
+
+  const $ = id => document.getElementById(id);
+
+  if (NAME) $("sub").textContent = NAME + ", nog even en we staan op de piste";
+  $("dateText").textContent = "Vertrek: " + DEPARTURE.toLocaleDateString("nl-BE", {
+    weekday: "long", day: "numeric", month: "long", year: "numeric"
+  });
+
+  function tick() {
+    const diff = DEPARTURE - new Date();
+    if (diff <= 0) {
+      document.body.classList.add("done");
+      $("app").innerHTML = "<h1>🎿 Het is zover! 🎿</h1><p class='sub'>Op naar de sneeuw!</p>";
+      return;
+    }
+    const s = Math.floor(diff / 1000);
+    $("d").textContent = Math.floor(s / 86400);
+    $("h").textContent = String(Math.floor(s % 86400 / 3600)).padStart(2, "0");
+    $("m").textContent = String(Math.floor(s % 3600 / 60)).padStart(2, "0");
+    $("s").textContent = String(s % 60).padStart(2, "0");
+  }
+  tick();
+  setInterval(tick, 1000);
+
+  let mi = Math.floor(Math.random() * MESSAGES.length);
+  function showMessage() {
+    $("message").textContent = MESSAGES[mi % MESSAGES.length];
+    mi++;
+  }
+  showMessage();
+  setInterval(showMessage, 15000);
+
+  // Sneeuw
+  const c = $("snow"), ctx = c.getContext("2d");
+  let flakes = [];
+  function resize() {
+    c.width = innerWidth; c.height = innerHeight;
+    flakes = Array.from({ length: Math.min(120, Math.floor(innerWidth / 12)) }, () => ({
+      x: Math.random() * c.width,
+      y: Math.random() * c.height,
+      r: Math.random() * 3 + 1,
+      v: Math.random() * 1 + 0.5,
+      d: Math.random() * Math.PI * 2,
+    }));
+  }
+  addEventListener("resize", resize);
+  resize();
+  (function snow() {
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    for (const f of flakes) {
+      f.y += f.v;
+      f.d += 0.01;
+      f.x += Math.sin(f.d) * 0.5;
+      if (f.y > c.height) { f.y = -5; f.x = Math.random() * c.width; }
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    requestAnimationFrame(snow);
+  })();
+</script>
+</body>
+</html>
