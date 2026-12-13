@@ -89,6 +89,22 @@
     cursor: pointer;
   }
   .g-btn:active { transform: scale(0.97); }
+  .g-name {
+    background: rgba(255,255,255,0.15); color: var(--text);
+    border: 1px solid rgba(255,255,255,0.3); border-radius: 999px;
+    padding: 8px 16px; font-size: 1rem; text-align: center;
+    width: 180px; margin-bottom: 10px;
+  }
+  .g-name::placeholder { color: rgba(255,255,255,0.6); }
+  .lb { margin-top: 18px; }
+  .lb h3 { font-size: 1rem; margin-bottom: 8px; }
+  .lb ol { list-style: none; max-width: 260px; margin: 0 auto; text-align: left; }
+  .lb li {
+    display: flex; justify-content: space-between;
+    padding: 6px 12px; margin-bottom: 4px;
+    background: rgba(255,255,255,0.08); border-radius: 10px;
+  }
+  .lb li b { color: var(--accent); }
   @media (max-width: 480px) {
     .w-days { grid-template-columns: repeat(4, 1fr); }
   }
@@ -129,9 +145,16 @@
     <canvas id="gc" width="320" height="420"></canvas>
     <div class="g-info">
       <span>Score: <b id="gScore">0</b></span>
-      <span>Record: <b id="gBest">0</b></span>
+      <span>Jouw record: <b id="gBest">0</b></span>
     </div>
+    <input class="g-name" id="gName" type="text" maxlength="12" placeholder="Jouw naam (optioneel)" autocomplete="off">
+    <br>
     <button class="g-btn" id="gBtn">▶ Start</button>
+    <div class="lb">
+      <h3>🏆 Scorebord</h3>
+      <ol id="lbList"></ol>
+      <p class="w-note" id="lbNote"></p>
+    </div>
     <p class="w-note">Pijltjestoetsen, of houd je vinger/muis op de plek waar je naartoe wilt.</p>
   </section>
 </main>
@@ -142,6 +165,10 @@
   const DEPARTURE = new Date("2027-01-30T06:00:00");
   // Naam van je vriendin (optioneel, laat leeg "" om weg te laten)
   const NAME = "";
+  // Link naar je Firebase Realtime Database voor het gedeelde scorebord,
+  // bv. "https://skireis-123-default-rtdb.europe-west1.firebasedatabase.app"
+  // Laat leeg "" en het scorebord werkt alleen op dat ene toestel.
+  const DB_URL = "";
   // Bemoedigende boodschappen (wisselen om de 15 seconden)
   const MESSAGES = [
     "Je kan dit! Na de examens wacht de sneeuw ❄️",
@@ -239,9 +266,88 @@
   (function () {
     const cv = $("gc"), g = cv.getContext("2d");
     const W = cv.width, H = cv.height;
-    let best = 0;
-    try { best = +localStorage.getItem("skiBest") || 0; } catch (e) {}
-    $("gBest").textContent = best;
+    const DB = String(DB_URL || "").replace(/\/+$/, "");
+    const nameEl = $("gName");
+    // Elk toestel krijgt automatisch een eigen id en een naam, niets in te vullen
+    let myId = "", myName = "";
+    try {
+      myId = localStorage.getItem("skiId") || "";
+      myName = localStorage.getItem("skiName") || "";
+    } catch (e) {}
+    if (!myId) {
+      myId = "p" + Math.random().toString(36).slice(2, 10);
+      try { localStorage.setItem("skiId", myId); } catch (e) {}
+    }
+    if (!myName) {
+      myName = "Skiër " + Math.floor(1000 + Math.random() * 9000);
+      try { localStorage.setItem("skiName", myName); } catch (e) {}
+    }
+    nameEl.value = myName;
+    let board = {};
+    function localBest() {
+      try { return +localStorage.getItem("skiBest") || 0; } catch (e) { return 0; }
+    }
+    function updateBest() {
+      const shared = board[myId] ? board[myId].score : 0;
+      $("gBest").textContent = Math.max(localBest(), shared);
+    }
+    function renderBoard() {
+      const list = $("lbList");
+      list.innerHTML = "";
+      Object.entries(board)
+        .filter(([k, e]) => e && typeof e.score === "number")
+        .sort((a, b) => b[1].score - a[1].score)
+        .slice(0, 5)
+        .forEach(([k, e], i) => {
+          const li = document.createElement("li");
+          const n = document.createElement("span");
+          n.textContent = (["🥇", "🥈", "🥉"][i] || (i + 1) + ".") + " " +
+            String(e.name || "?").slice(0, 12) + (k === myId ? " (jij)" : "");
+          const s = document.createElement("b");
+          s.textContent = e.score;
+          li.append(n, s);
+          list.appendChild(li);
+        });
+      $("lbNote").textContent = DB ? "" : "Scorebord werkt voorlopig alleen op dit toestel.";
+    }
+    async function loadBoard() {
+      if (!DB) { renderBoard(); updateBest(); return; }
+      try {
+        const r = await fetch(DB + "/scores.json");
+        const data = await r.json();
+        board = data && typeof data === "object" ? data : {};
+      } catch (e) { /* offline: toon wat we hebben */ }
+      renderBoard();
+      updateBest();
+    }
+    async function saveScore(final) {
+      const nm = nameEl.value.trim().slice(0, 12) || myName;
+      const key = myId;
+      if (final > localBest()) {
+        try { localStorage.setItem("skiBest", final); } catch (e) {}
+      }
+      if (final > (board[key] ? board[key].score : 0)) board[key] = { name: nm, score: final };
+      renderBoard();
+      updateBest();
+      if (!DB) return;
+      try {
+        const url = DB + "/scores/" + key + ".json";
+        const cur = await (await fetch(url)).json();
+        if (!cur || final > cur.score) {
+          await fetch(url, { method: "PUT", body: JSON.stringify({ name: nm, score: final }) });
+        }
+      } catch (e) { /* lukt later opnieuw bij een volgend spel */ }
+      loadBoard();
+    }
+    nameEl.addEventListener("input", () => {
+      if (nameEl.value.trim()) {
+        myName = nameEl.value.trim();
+        try { localStorage.setItem("skiName", myName); } catch (e) {}
+      }
+      if (board[myId]) { board[myId].name = myName; renderBoard(); }
+    });
+    loadBoard();
+    setInterval(loadBoard, 15000);
 
     let player, obs, score, speed, frame, running = false, raf;
     let left = false, right = false, target = null;
@@ -288,11 +394,7 @@
       running = false;
       cancelAnimationFrame(raf);
       const final = Math.floor(score / 10);
-      if (final > best) {
-        best = final;
-        $("gBest").textContent = best;
-        try { localStorage.setItem("skiBest", best); } catch (e) {}
-      }
+      saveScore(final);
       draw();
       overlay("Boem! 🌲", "Score: " + final);
       $("gBtn").textContent = "↻ Opnieuw";
@@ -375,16 +477,89 @@
   }
   addEventListener("resize", resize);
   resize();
+  // Sneeuw die op de kotjes blijft liggen
+  const CARDS = Array.from(document.querySelectorAll(".box, .message, .weather"));
+  const COL = 4, MAXH = 14;
+  const piles = new Map();
+  function pileFor(el, w) {
+    const cols = Math.ceil(w / COL);
+    let p = piles.get(el);
+    if (!p || p.length !== cols) { p = new Float32Array(cols); piles.set(el, p); }
+    return p;
+  }
+  // Hoe ver de afgeronde hoek van een kotje onder de bovenrand ligt op positie x
+  const RAD = 16;
+  function surf(r, x) {
+    const dx = Math.min(x - r.left, r.right - x);
+    if (dx >= RAD) return 0;
+    const a = RAD - Math.max(0, dx);
+    return RAD - Math.sqrt(Math.max(0, RAD * RAD - a * a));
+  }
+  function addSnow(p, i) {
+    p[i] = Math.min(MAXH, p[i] + 1.4);
+    if (i > 0 && p[i] - p[i - 1] > 3) { p[i] -= 0.5; p[i - 1] = Math.min(MAXH, p[i - 1] + 0.5); }
+    if (i < p.length - 1 && p[i] - p[i + 1] > 3) { p[i] -= 0.5; p[i + 1] = Math.min(MAXH, p[i + 1] + 0.5); }
+  }
   (function snow() {
     ctx.clearRect(0, 0, c.width, c.height);
     ctx.fillStyle = "rgba(255,255,255,0.85)";
+    const rects = [];
+    for (const el of CARDS) {
+      const r = el.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > c.height) continue;
+      rects.push({ r: r, p: pileFor(el, r.width) });
+    }
     for (const f of flakes) {
+      const oldY = f.y;
       f.y += f.v;
       f.d += 0.01;
       f.x += Math.sin(f.d) * 0.5;
-      if (f.y > c.height) { f.y = -5; f.x = Math.random() * c.width; }
+      let landed = false;
+      for (const { r, p } of rects) {
+        if (f.x < r.left || f.x > r.right || oldY > r.top) continue;
+        const i = Math.max(0, Math.min(p.length - 1, Math.floor((f.x - r.left) / COL)));
+        if (f.y >= r.top + surf(r, f.x) - p[i]) {
+          // aan de zijkanten wordt de sneeuw te steil: die glijdt over de rand naar beneden
+          const edge = i <= 1 ? -1 : (i >= p.length - 2 ? 1 : 0);
+          if (edge !== 0 && p[i] >= 4) {
+            f.x = edge < 0 ? r.left - 4 : r.right + 4;
+            f.y = r.top + RAD;
+          } else {
+            addSnow(p, i);
+            landed = true;
+          }
+          break;
+        }
+      }
+      if (landed || f.y > c.height) { f.y = -5; f.x = Math.random() * c.width; continue; }
       ctx.beginPath();
       ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // sneeuwlaagjes tekenen
+    ctx.fillStyle = "#ffffff";
+    for (const { r, p } of rects) {
+      // bovenrand: zachte curve over de toppen van de sneeuwkolommen,
+      // onderrand: volgt de afgeronde hoeken van het kotje
+      const pts = [];
+      for (let i = 0; i < p.length; i++) {
+        const x = Math.min(r.left + (i + 0.5) * COL, r.right);
+        pts.push([x, r.top + surf(r, x) - p[i]]);
+      }
+      ctx.beginPath();
+      ctx.moveTo(r.left + RAD * 0.3, r.top + surf(r, r.left + RAD * 0.3) + 1);
+      ctx.lineTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) {
+        const mx = (pts[i - 1][0] + pts[i][0]) / 2;
+        const my = (pts[i - 1][1] + pts[i][1]) / 2;
+        ctx.quadraticCurveTo(pts[i - 1][0], pts[i - 1][1], mx, my);
+      }
+      const last = pts[pts.length - 1];
+      ctx.lineTo(last[0], last[1]);
+      for (let x = r.right - RAD * 0.3; x >= r.left + RAD * 0.3; x -= COL) {
+        ctx.lineTo(x, r.top + surf(r, x) + 1);
+      }
+      ctx.closePath();
       ctx.fill();
     }
     requestAnimationFrame(snow);
