@@ -168,7 +168,7 @@
   // Link naar je Firebase Realtime Database voor het gedeelde scorebord,
   // bv. "https://skireis-123-default-rtdb.europe-west1.firebasedatabase.app"
   // Laat leeg "" en het scorebord werkt alleen op dat ene toestel.
-  const DB_URL = "";
+  const DB_URL = "https://skiereis-a994c-default-rtdb.europe-west1.firebasedatabase.app";
   // Bemoedigende boodschappen (wisselen om de 15 seconden)
   const MESSAGES = [
     "Je kan dit! Na de examens wacht de sneeuw ❄️",
@@ -354,7 +354,7 @@
 
     function reset() {
       player = { x: W / 2, y: H - 70 };
-      obs = []; score = 0; speed = 3; frame = 0;
+      obs = []; score = 0; speed = 1.8; frame = 0;
     }
 
     function emoji(ch, x, y, size) {
@@ -410,8 +410,8 @@
       }
       player.x = Math.max(16, Math.min(W - 16, player.x));
 
-      speed = 3 + score / 400;
-      if (frame % Math.max(12, 34 - Math.floor(score / 150)) === 0) {
+      speed = 1.8 + score / 700;
+      if (frame % Math.max(14, 55 - Math.floor(score / 120)) === 0) {
         obs.push({ x: Math.random() * (W - 40) + 20, y: -30 });
       }
       for (const o of obs) o.y += speed;
