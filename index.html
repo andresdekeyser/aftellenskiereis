@@ -354,7 +354,7 @@
 
     function reset() {
       player = { x: W / 2, y: H - 70 };
-      obs = []; score = 0; speed = 1.8; frame = 0;
+      obs = []; score = 0; speed = 1.2; frame = 0;
     }
 
     function emoji(ch, x, y, size) {
@@ -402,16 +402,16 @@
 
     function loop() {
       frame++;
-      if (left) player.x -= 5;
-      if (right) player.x += 5;
+      if (left) player.x -= 2.1;
+      if (right) player.x += 2.1;
       if (target !== null) {
         const dx = target - player.x;
-        player.x += Math.sign(dx) * Math.min(Math.abs(dx), 6);
+        player.x += Math.sign(dx) * Math.min(Math.abs(dx), 2.5);
       }
       player.x = Math.max(16, Math.min(W - 16, player.x));
 
-      speed = 1.8 + score / 700;
-      if (frame % Math.max(14, 55 - Math.floor(score / 120)) === 0) {
+      speed = 1.2 + score / 1200;
+      if (frame % Math.max(14, 62 - Math.floor(score / 120)) === 0) {
         obs.push({ x: Math.random() * (W - 40) + 20, y: -30 });
       }
       for (const o of obs) o.y += speed;
