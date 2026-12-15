@@ -157,6 +157,22 @@
     </div>
     <p class="w-note">Pijltjestoetsen, of houd je vinger/muis op de plek waar je naartoe wilt.</p>
   </section>
+
+  <section class="weather game" id="game2">
+    <h2>🧊 IJspegelvlucht: haal de overkant!</h2>
+    <canvas id="fc" width="320" height="420"></canvas>
+    <div class="g-info">
+      <span>Score: <b id="fScore">0</b></span>
+      <span>Jouw record: <b id="fBest">0</b></span>
+    </div>
+    <button class="g-btn" id="fBtn">▶ Start</button>
+    <div class="lb">
+      <h3>🏆 Scorebord</h3>
+      <ol id="fbList"></ol>
+      <p class="w-note" id="fbNote"></p>
+    </div>
+    <p class="w-note">Tik op het spel, of druk op spatie of pijltje omhoog, om te vliegen. Ontwijk de ijspegels, en na elke paar punten worden de openingen smaller!</p>
+  </section>
 </main>
 
 <script>
@@ -283,6 +299,7 @@
       try { localStorage.setItem("skiName", myName); } catch (e) {}
     }
     nameEl.value = myName;
+    window.skiPlayer = { id: myId, get name() { return myName; } };
     let board = {};
     function localBest() {
       try { return +localStorage.getItem("skiBest") || 0; } catch (e) { return 0; }
@@ -460,6 +477,226 @@
     reset();
     draw();
     overlay("Klaar voor de piste?", "Druk op Start");
+  })();
+
+  // Spel 2: IJspegelvlucht (flappy-stijl, met eigen scorebord)
+  (function () {
+    const cv = $("fc"), g = cv.getContext("2d");
+    const W = cv.width, H = cv.height, GROUND = H - 20;
+    const DB = String(DB_URL || "").replace(/\/+$/, "");
+    const BX = 80, BR = 11, GRAV = 0.32, FLAP = -5.6, PW = 46, SPACING = 170;
+    let bird, pipes, score, state = "idle", last = 0, raf = 0, overAt = 0, best = 0, board = {};
+    try { best = +localStorage.getItem("flapBest") || 0; } catch (e) {}
+    $("fBest").textContent = best;
+
+    const me = () => window.skiPlayer || { id: "anon", name: "Skiër" };
+
+    function reset() {
+      bird = { y: H / 2 - 20, vy: 0 };
+      pipes = [];
+      score = 0;
+      $("fScore").textContent = 0;
+    }
+
+    function gapSize() { return Math.max(96, 135 - score * 1.5); }
+    function speed() { return 2.2 + Math.min(1.5, score * 0.05); }
+
+    function addPipe(x) {
+      const gap = gapSize();
+      const prev = pipes.length ? pipes[pipes.length - 1].cy : H / 2;
+      const lo = 50 + gap / 2, hi = GROUND - 50 - gap / 2;
+      let cy = prev + (Math.random() * 280 - 140);
+      cy = Math.max(lo, Math.min(hi, cy));
+      pipes.push({ x: x, cy: cy, gap: gap, passed: false });
+    }
+
+    function hit() {
+      if (bird.y + BR > GROUND || bird.y - BR < 0) return true;
+      for (const p of pipes) {
+        if (BX + BR < p.x || BX - BR > p.x + PW) continue;
+        const top = p.cy - p.gap / 2 - 14, bot = p.cy + p.gap / 2 + 14;
+        // ronde vogel tegen twee rechthoeken
+        for (const [ry0, ry1] of [[0, top], [bot, GROUND]]) {
+          const nx = Math.max(p.x, Math.min(BX, p.x + PW));
+          const ny = Math.max(ry0, Math.min(bird.y, ry1));
+          const dx = BX - nx, dy = bird.y - ny;
+          if (dx * dx + dy * dy < BR * BR) return true;
+        }
+      }
+      return false;
+    }
+
+    function drawPipe(p) {
+      const top = p.cy - p.gap / 2, bot = p.cy + p.gap / 2;
+      g.fillStyle = "#cfeeff";
+      g.strokeStyle = "#7fb8d8";
+      g.lineWidth = 2;
+      // bovenste ijspegel (hangt naar beneden)
+      g.fillRect(p.x, -4, PW, top - 14 + 4);
+      g.strokeRect(p.x, -4, PW, top - 14 + 4);
+      g.beginPath();
+      g.moveTo(p.x, top - 14); g.lineTo(p.x + PW, top - 14); g.lineTo(p.x + PW / 2, top);
+      g.closePath(); g.fill(); g.stroke();
+      // onderste ijspegel (staat omhoog)
+      g.fillRect(p.x, bot + 14, PW, GROUND - bot - 14);
+      g.strokeRect(p.x, bot + 14, PW, GROUND - bot - 14);
+      g.beginPath();
+      g.moveTo(p.x, bot + 14); g.lineTo(p.x + PW, bot + 14); g.lineTo(p.x + PW / 2, bot);
+      g.closePath(); g.fill(); g.stroke();
+    }
+
+    function draw(bob) {
+      const sky = g.createLinearGradient(0, 0, 0, H);
+      sky.addColorStop(0, "#9fd6f5"); sky.addColorStop(1, "#eef9ff");
+      g.fillStyle = sky;
+      g.fillRect(0, 0, W, H);
+      for (const p of pipes) drawPipe(p);
+      g.fillStyle = "#ffffff";
+      g.fillRect(0, GROUND, W, H - GROUND);
+      g.fillStyle = "#cfe6f5";
+      g.fillRect(0, GROUND, W, 3);
+      const by = bird.y + (bob || 0);
+      g.save();
+      g.translate(BX, by);
+      g.rotate(Math.max(-0.5, Math.min(0.9, bird.vy * 0.08)));
+      g.font = "28px serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText("🏂", 0, 0);
+      g.restore();
+    }
+
+    function overlay(l1, l2) {
+      g.fillStyle = "rgba(11,29,58,0.7)";
+      g.fillRect(0, H / 2 - 50, W, 100);
+      g.fillStyle = "#fff";
+      g.textAlign = "center";
+      g.font = "bold 22px sans-serif";
+      g.fillText(l1, W / 2, H / 2 - 15);
+      g.font = "16px sans-serif";
+      g.fillText(l2, W / 2, H / 2 + 20);
+    }
+
+    function update(dt) {
+      bird.vy += GRAV * dt;
+      bird.y += bird.vy * dt;
+      const sp = speed() * dt;
+      for (const p of pipes) p.x -= sp;
+      pipes = pipes.filter(p => p.x > -PW - 10);
+      if (!pipes.length || pipes[pipes.length - 1].x < W - SPACING) {
+        addPipe(pipes.length ? pipes[pipes.length - 1].x + SPACING : W + 40);
+      }
+      for (const p of pipes) {
+        if (!p.passed && p.x + PW < BX - BR) {
+          p.passed = true;
+          score++;
+          $("fScore").textContent = score;
+        }
+      }
+      if (hit()) gameOver();
+    }
+
+    function loop(t) {
+      if (state !== "run") return;
+      const dt = Math.min(2, (t - last) / 16.667 || 1);
+      last = t;
+      update(dt);
+      if (state === "run") {
+        draw();
+        raf = requestAnimationFrame(loop);
+      }
+    }
+
+    function start() {
+      cancelAnimationFrame(raf);
+      reset();
+      state = "run";
+      bird.vy = FLAP;
+      last = performance.now();
+      $("fBtn").textContent = "Bezig...";
+      raf = requestAnimationFrame(loop);
+    }
+
+    function gameOver() {
+      state = "over";
+      cancelAnimationFrame(raf);
+      overAt = performance.now();
+      draw();
+      overlay("Au, een ijspegel! 🧊", "Score: " + score);
+      $("fBtn").textContent = "↻ Opnieuw";
+      save(score);
+    }
+
+    function flap() {
+      if (state === "run") bird.vy = FLAP;
+      else if (state === "idle") start();
+      else if (performance.now() - overAt > 500) start();
+    }
+
+    // Scorebord (eigen map "scores2" in de database)
+    function render() {
+      const list = $("fbList");
+      list.innerHTML = "";
+      Object.entries(board)
+        .filter(([k, e]) => e && typeof e.score === "number")
+        .sort((a, b) => b[1].score - a[1].score)
+        .slice(0, 5)
+        .forEach(([k, e], i) => {
+          const li = document.createElement("li");
+          const n = document.createElement("span");
+          n.textContent = (["🥇", "🥈", "🥉"][i] || (i + 1) + ".") + " " +
+            String(e.name || "?").slice(0, 12) + (k === me().id ? " (jij)" : "");
+          const s = document.createElement("b");
+          s.textContent = e.score;
+          li.append(n, s);
+          list.appendChild(li);
+        });
+      $("fbNote").textContent = DB ? "" : "Scorebord werkt voorlopig alleen op dit toestel.";
+      const shared = board[me().id] ? board[me().id].score : 0;
+      $("fBest").textContent = Math.max(best, shared);
+    }
+    async function load() {
+      if (DB) {
+        try {
+          const data = await (await fetch(DB + "/scores2.json")).json();
+          board = data && typeof data === "object" ? data : {};
+        } catch (e) { /* offline */ }
+      }
+      render();
+    }
+    async function save(final) {
+      const id = me().id, nm = String(me().name || "Skiër").slice(0, 12);
+      if (final > best) {
+        best = final;
+        try { localStorage.setItem("flapBest", best); } catch (e) {}
+      }
+      if (final > (board[id] ? board[id].score : 0)) board[id] = { name: nm, score: final };
+      render();
+      if (!DB) return;
+      try {
+        const url = DB + "/scores2/" + id + ".json";
+        const cur = await (await fetch(url)).json();
+        if (!cur || final > cur.score) {
+          await fetch(url, { method: "PUT", body: JSON.stringify({ name: nm, score: final }) });
+        }
+      } catch (e) { /* lukt bij een volgend spel opnieuw */ }
+      load();
+    }
+
+    cv.addEventListener("pointerdown", e => { e.preventDefault(); flap(); });
+    addEventListener("keydown", e => {
+      if (state === "run" && (e.key === " " || e.key === "ArrowUp")) {
+        e.preventDefault();
+        bird.vy = FLAP;
+      }
+    });
+    $("fBtn").addEventListener("click", () => { if (state !== "run") start(); });
+
+    reset();
+    draw();
+    overlay("Klaar om te vliegen?", "Tik of druk op Start");
+    load();
+    setInterval(load, 15000);
   })();
 
   // Sneeuw
